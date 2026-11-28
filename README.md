@@ -1,3 +1,12 @@
+# Monsterpatch Followers v0.14.3
+
+Updated standalone split-runtime port from MMOnsterpatch AIO. The original AIO remains unchanged. Requires Monsterpatch, BepInEx 5, .NET SDK and .NET Framework 4.7.2 targeting pack. Do not install alongside the AIO or another copy of Followers.
+
+## Build
+Place game Managed DLLs and BepInEx core DLLs (including Mono.Cecil) in `lib` at the repository root. Run `build.bat`. Copy the contents of `release` into the game folder. Configuration is generated at runtime; the optional template is in `config_template`. Existing user configuration is not overwritten by the release. This port has not been compiled or tested in game.
+
+## Historical documentation
+
 # Monsterpatch Followers
 
 A BepInEx split-runtime follower mod for **Monsterpatch**.
