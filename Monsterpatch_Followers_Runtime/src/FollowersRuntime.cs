@@ -10,13 +10,13 @@ using UnityEngine;
 
 namespace Goose.Monsterpatch.FollowersRuntime
 {
-    [BepInPlugin("goose.monsterpatch.followersruntime", "Monsterpatch Followers Runtime", "0.4.8")]
+    [BepInPlugin("goose.monsterpatch.followersruntime", "Monsterpatch Followers Runtime", "0.14.3")]
     public sealed class FollowersRuntimePlugin : BaseUnityPlugin
     {
         private void Awake()
         {
             FollowersRuntimeConfig.Bind(Config);
-            Logger.LogInfo("Followers runtime loaded. v0.4.8 user cfg defaults + stronger movement-tier animation speed detection; preserves follower SpriteRenderer layer/order and uses vanilla z=y*0.01f sorting.");
+            Logger.LogInfo("Standalone follower runtime loaded. v0.14.3 follower animation tier fix; uses goose.monsterpatch.followersruntime.cfg defaults.");
         }
     }
 
@@ -1074,10 +1074,32 @@ namespace Goose.Monsterpatch.FollowersRuntime
 
         private void DisableColliders(GameObject root)
         {
-            foreach (Collider c in root.GetComponentsInChildren<Collider>(true))
-                c.enabled = false;
+            if (root == null) return;
+
+            // Keep Physics2D direct because it is already part of the MMOnsterpatch AIO references.
             foreach (Collider2D c in root.GetComponentsInChildren<Collider2D>(true))
                 c.enabled = false;
+
+            // Do not require UnityEngine.PhysicsModule at compile time. Some game/reference sets do
+            // not ship the 3D physics module DLL in Client\lib, but older follower builds may still
+            // run in game installs where Collider components exist. Disable them through reflection
+            // when the module is present, and silently skip when it is not.
+            try
+            {
+                Type colliderType = Type.GetType("UnityEngine.Collider, UnityEngine.PhysicsModule", false);
+                if (colliderType == null) return;
+
+                Component[] components = root.GetComponentsInChildren(colliderType, true) as Component[];
+                if (components == null) return;
+
+                PropertyInfo enabledProp = colliderType.GetProperty("enabled", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
+                foreach (Component c in components)
+                {
+                    if (c == null) continue;
+                    try { enabledProp?.SetValue(c, false, null); } catch { }
+                }
+            }
+            catch { }
         }
 
         private void DestroyFollower()
@@ -1167,29 +1189,39 @@ namespace Goose.Monsterpatch.FollowersRuntime
 
         private int GetAnimationMovementTier(Component player)
         {
-            bool playerMoving = IsPlayerMovingForAnimation(player);
+            // Use the verified Monsterpatch native movement flags first.  The decompiled
+            // PlayerController exposes static isMoving/isRunning/ridingBroom fields, and
+            // SpriteAnimator.Update() uses ridingBroom first, then isRunning, then walking.
+            // Do not classify animation speed from moveMod here: moveMod is used for
+            // movement distance/step behavior and caused walk/run animation tiers to appear
+            // swapped in the merged follower build.
+            bool haveNativeMoving = TryGetPlayerControllerBool("isMoving", out bool nativeMoving);
+            bool haveNativeRun = TryGetPlayerControllerBool("isRunning", out bool nativeRun);
+            bool haveNativeBroom = TryGetPlayerControllerBool("ridingBroom", out bool nativeBroom);
+
             bool sampledMoving = _lastSampledPlayerUnitsPerSecond > 0.01f;
+            bool playerMoving = haveNativeMoving ? nativeMoving : IsPlayerMovingForAnimation(player);
             bool moving = _mirrorPlayerStep || _wasMoving || playerMoving || sampledMoving;
             if (!moving)
                 return 0; // idle
 
-            if (IsBroomActiveReflect(player))
-                return 3;
+            if (haveNativeBroom ? nativeBroom : IsBroomActiveReflect(player))
+                return 3; // broom
 
-            float moveMod = GetMoveModFloat(player);
-            if (moveMod >= 1.5f)
-                return 3;
-            if (moveMod >= 0.5f)
-                return 2;
+            if (haveNativeRun ? nativeRun : IsRunActiveReflect(player))
+                return 2; // running
 
-            if (IsRunActiveReflect(player))
-                return 2;
-
-            float sampledSpeed = _lastSampledPlayerUnitsPerSecond;
-            if (sampledSpeed >= FollowersRuntimeConfig.BroomDetectionUnitsPerSecond)
-                return 3;
-            if (sampledSpeed >= FollowersRuntimeConfig.RunDetectionUnitsPerSecond)
-                return 2;
+            // Speed sampling is only a fallback for builds where the native flags are
+            // unavailable. If the native fields exist and say walk, do not override them
+            // with sampled speed or moveMod.
+            if (!haveNativeBroom && !haveNativeRun)
+            {
+                float sampledSpeed = _lastSampledPlayerUnitsPerSecond;
+                if (sampledSpeed >= FollowersRuntimeConfig.BroomDetectionUnitsPerSecond)
+                    return 3;
+                if (sampledSpeed >= FollowersRuntimeConfig.RunDetectionUnitsPerSecond)
+                    return 2;
+            }
 
             return 1; // walking/catching up
         }
@@ -1257,6 +1289,27 @@ namespace Goose.Monsterpatch.FollowersRuntime
             };
             return AnyTruthyMember(player, names) || AnyTruthyMember(_gameScript, names);
         }
+
+        private bool TryGetPlayerControllerBool(string fieldName, out bool value)
+        {
+            value = false;
+            try
+            {
+                Type pcType = FindType("PlayerController");
+                if (pcType == null)
+                    return false;
+
+                object raw = GetMemberValue(pcType, fieldName);
+                if (raw is bool b)
+                {
+                    value = b;
+                    return true;
+                }
+            }
+            catch { }
+            return false;
+        }
+
 
         private bool AnyTruthyMember(object obj, string[] names)
         {
