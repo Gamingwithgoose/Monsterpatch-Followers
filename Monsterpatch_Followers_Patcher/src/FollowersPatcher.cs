@@ -141,7 +141,7 @@ namespace Goose.Monsterpatch.FollowersPatcher
             if (existing != null)
                 return existing;
 
-            var runtimeAsm = new AssemblyNameReference("Monsterpatch_Followers_Runtime", new Version(0, 3, 7, 0));
+            var runtimeAsm = new AssemblyNameReference("Monsterpatch_Followers_Runtime", new Version(0, 14, 3, 0));
             module.AssemblyReferences.Add(runtimeAsm);
             return runtimeAsm;
         }
