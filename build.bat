@@ -2,6 +2,8 @@
 setlocal
 cd /d "%~dp0"
 where dotnet >nul 2>&1 || goto fail
+powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0prepare-lib.ps1" "%~1"
+if errorlevel 1 goto fail
 if exist "release" rmdir /s /q "release"
 if exist "release" goto fail
 dotnet build "Monsterpatch_Followers_Patcher\src\Monsterpatch_Followers_Patcher.csproj" -c Release
